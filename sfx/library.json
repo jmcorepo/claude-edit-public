@@ -1,0 +1,118 @@
+{
+ "sounds": {
+  "chime.mp3": {
+   "keep": null,
+   "description": "Soft melodic chime — gentle positive beat: success/confirmation or a lighthearted transition. Sync to the visual moment.",
+   "duration": 2.5,
+   "source": "HyperFrames bundled library"
+  },
+  "click-soft.mp3": {
+   "keep": null,
+   "description": "Quiet short click — low-key UI tap / soft selection. Short accent, sync exactly to the on-screen action.",
+   "duration": 0.37,
+   "source": "HyperFrames bundled library"
+  },
+  "click.mp3": {
+   "keep": null,
+   "description": "Crisp UI click — button press, toggle, selection. Short accent, sync exactly to the on-screen action.",
+   "duration": 0.37,
+   "source": "HyperFrames bundled library"
+  },
+  "error.mp3": {
+   "keep": null,
+   "description": "Negative / error tone — failure state, a 'wrong' beat, or a glitchy interruption.",
+   "duration": 1.62,
+   "source": "HyperFrames bundled library"
+  },
+  "glitch-1.mp3": {
+   "keep": null,
+   "description": "Punchy digital glitch — hard-cut accent or sudden reveal. Trigger on the hit; let the decay bleed into the next shot (J-cut).",
+   "duration": 2.64,
+   "source": "HyperFrames bundled library"
+  },
+  "glitch-2.mp3": {
+   "keep": null,
+   "description": "Harsh, longer glitch — chaotic / jarring transition or a distorted reveal.",
+   "duration": 3.5,
+   "source": "HyperFrames bundled library"
+  },
+  "glitch-3.mp3": {
+   "keep": null,
+   "description": "Low-key glitch texture — subtle digital shift, minimal transition that sits under other audio.",
+   "duration": 3.1,
+   "source": "HyperFrames bundled library"
+  },
+  "impact-bass-1.mp3": {
+   "keep": null,
+   "description": "Bass impact hit — logo/hero snap, headline slam. Trigger on the visual landing; decay carries into the next shot (J-cut).",
+   "duration": 2.12,
+   "source": "HyperFrames bundled library"
+  },
+  "impact-bass-2.mp3": {
+   "keep": null,
+   "description": "Bass impact with a short swell — brief anticipation then a deep hit. Place so the peak lands on the reveal.",
+   "duration": 2.59,
+   "source": "HyperFrames bundled library"
+  },
+  "key-press.mp3": {
+   "keep": null,
+   "description": "Single key press — one keystroke / terminal-input beat. Short accent, sync to the typed character.",
+   "duration": 0.4,
+   "source": "HyperFrames bundled library"
+  },
+  "notification.mp3": {
+   "keep": null,
+   "description": "Notification chime — alert, message-in, toast/badge appears. Sync to the element entering.",
+   "duration": 2.46,
+   "source": "HyperFrames bundled library"
+  },
+  "ping.mp3": {
+   "keep": null,
+   "description": "Sharp electronic ping — punchy accent on a key reveal or data point. Sync to the beat.",
+   "duration": 1.32,
+   "source": "HyperFrames bundled library"
+  },
+  "pop.mp3": {
+   "keep": null,
+   "description": "Quick pop — element appear/spawn, chip/tag/badge in. Small precise accent, sync to the pop-in.",
+   "duration": 0.72,
+   "source": "HyperFrames bundled library"
+  },
+  "riser.mp3": {
+   "keep": null,
+   "description": "Long cinematic riser (~10s build, peak at the end). Trigger at (climax_time − 10.03s) so it crests exactly on the reveal.",
+   "duration": 10.03,
+   "source": "HyperFrames bundled library"
+  },
+  "sparkle.mp3": {
+   "keep": null,
+   "description": "Bright sparkle / shimmer — magical reveal or 'shine' highlight on a hero element. Sync to the highlight.",
+   "duration": 1.8,
+   "source": "HyperFrames bundled library"
+  },
+  "typing.mp3": {
+   "keep": null,
+   "description": "Typing burst (~1.5s of keys) — keyboard / code typing reveal, text-being-typed beat. Start as the text begins typing.",
+   "duration": 1.5,
+   "source": "HyperFrames bundled library"
+  },
+  "whoosh-cinematic.mp3": {
+   "keep": null,
+   "description": "Cinematic whoosh build (~5.5s) — sweeping scene transition. Align so the swell peaks on the cut.",
+   "duration": 5.54,
+   "source": "HyperFrames bundled library"
+  },
+  "whoosh-short.mp3": {
+   "keep": true,
+   "description": "Short whoosh — quick swipe/slide accent, fast element move, snappy transition. Sync to the motion.",
+   "duration": 0.57,
+   "source": "HyperFrames bundled library"
+  },
+  "whoosh.mp3": {
+   "keep": null,
+   "description": "Punchy whoosh/impact — fast reveal or hard transition accent. Sync to the motion.",
+   "duration": 0.57,
+   "source": "HyperFrames bundled library"
+  }
+ }
+}

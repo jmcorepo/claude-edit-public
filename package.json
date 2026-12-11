@@ -1,0 +1,24 @@
+{
+  "name": "claude-edit",
+  "private": true,
+  "type": "module",
+  "description": "Edit talking-head videos with Claude: rough cut, storyboard, beat-by-beat graphics, sound, render.",
+  "scripts": {
+    "build": "npm --prefix editor/web run build",
+    "editor": "npm run build && node editor/server.ts",
+    "serve": "node editor/server.ts",
+    "ve": "node tools/ve.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "hyperframes": "0.10.32"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3"
+  }
+}

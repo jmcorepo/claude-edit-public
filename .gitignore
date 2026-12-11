@@ -1,0 +1,27 @@
+node_modules/
+.DS_Store
+
+# Footage and renders are large and can be rebuilt; the edit itself (json, scenes) is kept.
+raw/*
+references/*
+b-roll/*
+final/*
+!*/.gitkeep
+videos/*/proxy.mp4
+videos/*/audio.wav
+videos/*/peaks.json
+videos/*/preview.mp4
+videos/*/beats/
+videos/*/stills/
+videos/*/.work/
+videos/*/.stills/
+videos/*/comp/assets/footage.mp4
+videos/*/comp/.hyperframes/
+videos/*/comp/renders/
+test/fixtures/*.mp4
+test/fixtures/*.aiff
+test/fixtures/*.json
+
+# Each person's own work. The owner never publishes these paths, so updates never touch them.
+videos/
+vocab.txt
