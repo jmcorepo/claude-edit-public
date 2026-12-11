@@ -2,6 +2,7 @@
 // Types only: importing this file pulls in no code, Node or otherwise.
 
 import type { BeatAnchor, BeatBound, CutWord, Fps, FrameSeg, Segment, WordTiming } from "./timeline.ts";
+import type { TakeLine } from "./takes.ts";
 
 export type { BeatAnchor, BeatBound, BeatBoundsResult, CutWord, Fps, FpsInput, FrameSeg, Segment, WordTiming } from "./timeline.ts";
 
@@ -74,6 +75,12 @@ export interface Video {
   /** Output frame rate, e.g. "30000/1001". */
   fps: string;
   framing?: Framing;
+  /**
+   * The shape the cut footage is built at, when it is not the output frame:
+   * a 16:9 shot letterboxed inside a 9:16 frame keeps 1920×1080 here.
+   * Absent means the footage fills the frame (width × height).
+   */
+  footage?: { width: number; height: number };
   approvals?: Partial<Record<Stage, Approval>>;
   built?: { cut?: BuiltCut; final?: BuiltFinal };
   /** HyperFrames safe zone for `ve check`; defaults to "reels" for portrait. */
@@ -213,13 +220,24 @@ export interface CaptionStyle {
   maxWords: number;
   maxChars: number;
   pauseBreak: number;
+  /** A comma always starts a new group. */
+  commaBreak: boolean;
+  /** Split a long phrase into near-equal groups instead of filling each group to the limit. */
+  balance: boolean;
   hold: number;
   fontFamily: string;
+  /**
+   * CSS `src` for a family HyperFrames does not bundle, e.g. "local('Avenir Next')"
+   * or "url('assets/fonts/x.woff2')". Empty means the family is a bundled one.
+   */
+  fontSrc: string;
   fontWeight: number;
   fontSize: number;
   minFontSize: number;
   maxWidth: number;
   uppercase: boolean;
+  /** Keep the speaker's punctuation ("Surprisingly," "right?") instead of stripping it. */
+  punctuation: boolean;
   color: string;
   activeColor: string;
   stroke: string;
@@ -227,6 +245,10 @@ export interface CaptionStyle {
   shadow: string;
   bottom: number;
   pop: boolean;
+  /** Each group appears this many px above its place and glides down into it (0: it just appears). */
+  enterOffset: number;
+  /** Seconds the glide into place takes. */
+  enterDuration: number;
 }
 
 export interface CaptionGroup {
@@ -315,10 +337,14 @@ export interface VideoBundle {
     height: number;
     fps: string;
     framing: Framing;
+    /** The shape the cut footage keeps: the frame's, or another shape letterboxed inside it. */
+    footage: { width: number; height: number };
     source: { width: number; height: number; duration: number; name: string };
     final: BuiltFinal | null;
   };
   words: BundleWord[];
+  /** Every attempt at each scripted line (takes.json), for the take picker. Empty when there is no takes.json. */
+  takes: TakeLine[];
   cuts: { segments: Segment[]; editedByHand: boolean } | null;
   cut: { frameSegs: FrameSeg[]; totalFrames: number; duration: number; words: CutWord[]; footageBuilt: boolean };
   beats: BundleBeat[];

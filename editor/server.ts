@@ -13,9 +13,10 @@ import { createReadStream } from "node:fs";
 import { stat, readdir } from "node:fs/promises";
 import path from "node:path";
 import { ROOT } from "../lib/media.ts";
-import { paths, assertSlug, readJson, writeJson, listVideos, loadBundle, loadVideo, saveVideo, approvalState, stageHash, STAGES, isStage, newId, exists } from "../lib/store.ts";
+import { paths, assertSlug, readJson, writeJson, listVideos, loadBundle, loadVideo, saveVideo, approvalState, stageHash, STAGES, isStage, newId, exists, footageSize } from "../lib/store.ts";
 import { normalizeSegments, fpsString } from "../lib/timeline.ts";
 import { veCommands } from "../lib/cli-help.ts";
+import { validateTakes, type TakeLine, type TakesFile } from "../lib/takes.ts";
 import type { LibraryItem, LibraryResponse, Note, NotesFile, RouteDoc, Segment, SfxItem, SfxLibraryFile, Stage, VideoBundle, VideoListItem } from "../lib/types.ts";
 
 const DIST = path.join(ROOT, "editor", "web", "dist");
@@ -140,8 +141,17 @@ const mtime = async (file: string): Promise<number> => {
 /** A number that changes whenever anything the page shows has changed on disk. */
 async function versionOf(slug: string): Promise<string> {
   const p = paths(slug);
-  const stamps = await Promise.all([p.video, p.transcript, p.cuts, p.storyboard, p.notes, p.manifest, p.preview, p.proxy, p.footage].map(mtime));
+  const stamps = await Promise.all([p.video, p.transcript, p.cuts, p.storyboard, p.takes, p.notes, p.manifest, p.preview, p.proxy, p.footage].map(mtime));
   return stamps.join(".");
+}
+
+/** takes.json, or no lines when it is missing. A file that does not fit the transcript is reported, not served half-right. */
+async function loadTakes(file: string, wordCount: number): Promise<TakeLine[]> {
+  const takes = await readJson<TakesFile | null>(file, null);
+  if (!takes) return [];
+  const problems = validateTakes(takes, wordCount);
+  if (problems.length) throw new Error(`takes.json has problems:\n  ${problems.join("\n  ")}`);
+  return takes.lines;
 }
 
 /** Everything the page needs for one video, in one response. */
@@ -176,10 +186,12 @@ async function bundleFor(slug: string): Promise<VideoBundle> {
       height: video.height,
       fps: fpsString(derived.fps),
       framing: video.framing ?? { x: 0.5, y: 0.5, zoom: 1 },
+      footage: footageSize(video),
       source: { width: video.source.width, height: video.source.height, duration: video.source.duration, name: path.basename(video.source.file) },
       final: video.built?.final ?? null,
     },
     words: (b.transcript?.words ?? []).map((w) => ({ i: w.i, text: w.text, s: w.vs ?? w.start, e: w.ve ?? w.end })),
+    takes: await loadTakes(p.takes, b.transcript?.words.length ?? 0),
     cuts: b.cuts ? { segments: b.cuts.segments, editedByHand: Boolean(b.cuts.editedByHand) } : null,
     cut: { frameSegs: derived.frameSegs, totalFrames: derived.totalFrames, duration: derived.cutDuration, words: derived.cutWords, footageBuilt },
     beats,
@@ -353,7 +365,7 @@ const ROUTES: Route[] = [
     summary:
       "Everything about one video: words, cut, beats, notes, sound, approvals. Send `Accept: text/markdown` for a short summary instead (gates, open notes with ids, beats with times, what needs rendering).",
     response:
-      "VideoBundle: { version, video: { slug, title, width, height, fps, framing, source, final }, words: { i, text, s, e }[], cuts: { segments, editedByHand } | null, cut: { frameSegs, totalFrames, duration, words, footageBuilt }, beats: BundleBeat[], droppedBeats, notes: Note[], sound, preview: { exists, current, at }, proxyAt, approvals: { cut, storyboard, edit, sound } }, or markdown",
+      "VideoBundle: { version, video: { slug, title, width, height, fps, framing, footage, source, final }, words: { i, text, s, e }[], takes: { id, label, takes: { from, to }[] }[], cuts: { segments, editedByHand } | null, cut: { frameSegs, totalFrames, duration, words, footageBuilt }, beats: BundleBeat[], droppedBeats, notes: Note[], sound, preview: { exists, current, at }, proxyAt, approvals: { cut, storyboard, edit, sound } }, or markdown",
     example: `${curl("GET", "/api/videos/demo")}\ncurl -s -H 'accept: text/markdown' ${BASE}/api/videos/demo`,
     handler: async ({ req, res, params }) => {
       const bundle = await bundleFor(slugParam(params));

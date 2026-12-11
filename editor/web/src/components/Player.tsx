@@ -39,7 +39,7 @@ export function Player({ video, width, height, source = null, framing = null, ti
     const f = framingRef.current
     if (!frame) return
     if (!source || !f) {
-      Object.assign(video.style, { position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "contain", left: "0", top: "0" })
+      Object.assign(video.style, { position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "contain", left: "0", top: "0", maxWidth: "none", maxHeight: "none" })
       return
     }
     const box = frame.getBoundingClientRect()
@@ -47,7 +47,8 @@ export function Player({ video, width, height, source = null, framing = null, ti
     const scale = Math.max(box.width / source.width, box.height / source.height) * (f.zoom || 1)
     const w = source.width * scale
     const h = source.height * scale
-    Object.assign(video.style, { position: "absolute", inset: "auto", width: `${w}px`, height: `${h}px`, left: `${-(w - box.width) * f.x}px`, top: `${-(h - box.height) * f.y}px`, objectFit: "fill" })
+    // The cropped video is larger than the frame on purpose; the base stylesheet's `video { max-width: 100% }` would squash it.
+    Object.assign(video.style, { position: "absolute", inset: "auto", width: `${w}px`, height: `${h}px`, left: `${-(w - box.width) * f.x}px`, top: `${-(h - box.height) * f.y}px`, objectFit: "fill", maxWidth: "none", maxHeight: "none" })
   }, [video, source])
 
   // Put the tab's video element in the frame.
@@ -83,11 +84,12 @@ export function Player({ video, width, height, source = null, framing = null, ti
 
   return (
     <section ref={rootRef} aria-label="Viewer" data-testid="player" className="flex h-full min-h-0 flex-col gap-2">
-      <div className="flex min-h-0 flex-1 items-center justify-center rounded-md bg-black">
+      {/* A size container, so the frame can take the largest box of its shape that fits, tall or wide. */}
+      <div className="flex min-h-0 flex-1 items-center justify-center rounded-md bg-black [container-type:size]">
         <div
           ref={frameRef}
-          className="relative h-full max-h-full max-w-full overflow-hidden rounded-sm bg-[#050505] outline outline-1 outline-faint"
-          style={{ aspectRatio: `${width} / ${height}` }}
+          className="relative overflow-hidden rounded-sm bg-[#050505] outline outline-1 outline-faint"
+          style={{ aspectRatio: `${width} / ${height}`, width: `min(100cqw, calc(100cqh * ${width} / ${height}))` }}
           onClick={toggle}
           aria-hidden="true"
         />

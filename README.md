@@ -34,6 +34,6 @@ Space plays and pauses. Arrow keys step a frame (Shift: a second). On the Cut ta
 
 ## What it runs on
 
-[HyperFrames](https://hyperframes.heygen.com) for graphics in code, faster-whisper for the transcript, FFmpeg for cutting and encoding. All local and free.
+[HyperFrames](https://hyperframes.heygen.com) for graphics in code, faster-whisper for the transcript, FFmpeg for cutting and encoding. All local and free. Generated footage (a second camera angle, a new background) goes through Higgsfield on your own account and costs credits; Claude pitches each one with its price and waits for a yes.
 
-Based on two walkthroughs: Chase AI's six-step Claude editing workflow, and Jack Roberts' "Claude Video Editing 2.0" resource pack.
+Based on two walkthroughs: Chase AI's six-step Claude editing workflow, and Jack Roberts' "Claude Video Editing 2.0" resource pack (his skills are in `.claude/skills/`: `design-loop`, `fable-directs`, `one-take`, `overlay-pitch`).

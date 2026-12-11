@@ -62,7 +62,8 @@ test("lists videos and returns one video's bundle", async () => {
   assert.equal(data.cut.totalFrames, 72); // 1.2s + 1.2s at 30 fps
   assert.equal(data.cut.duration, 2.4);
   // "two." ends at 1.0s in the cut and "Three" starts at 1.3s: the beats split in the middle, at frame 35.
-  assert.deepEqual(data.beats.map((b: { id: string; startFrame: number; endFrame: number }) => [b.id, b.startFrame, b.endFrame]), [["b01", 0, 35], ["b02", 35, 72]]);
+  // The two pieces join at frame 36, between the beats' words, so the beat turns on that cut.
+  assert.deepEqual(data.beats.map((b: { id: string; startFrame: number; endFrame: number }) => [b.id, b.startFrame, b.endFrame]), [["b01", 0, 36], ["b02", 36, 72]]);
   assert.deepEqual(data.approvals, { cut: "pending", storyboard: "pending", edit: "pending", sound: "pending" });
   assert.equal(data.preview.exists, false);
   assert.equal(data.words.length, 4);

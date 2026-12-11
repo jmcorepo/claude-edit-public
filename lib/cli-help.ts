@@ -3,8 +3,9 @@
 
 export const VE_HELP = `ve: edit a video step by step
 
-  new <name> <footage> [--title T] [--format 9x16|16x9|1x1|4x5]
-                         start a video from a raw file (a path, or a file in raw/)
+  new <name> <footage> [--title T] [--format 9x16|16x9|1x1|4x5] [--footage 16x9]
+                         start a video from a raw file (a path, or a file in raw/);
+                         --footage keeps the shot at that shape, letterboxed in the frame
   transcribe <name>      every word with its time
   words <name> [--beat ID] [--from N --to M] [--json]
                          read the transcript by word number
@@ -12,6 +13,8 @@ export const VE_HELP = `ve: edit a video step by step
                          build the automatic rough cut
   drop <name> <words>    cut words out (retakes, false starts), keeping hand trims
   restore <name> <words> put words back
+  tighten <name> [--lead 0.03] [--tail 0.05]
+                         trim every piece to its speech, so cuts land right where the speaker starts and stops
   cut <name>             build the cut footage the graphics sit on
   sync <name>            bring the composition in step with the cut and storyboard
   stills <name> [--beats b01,b02]
@@ -20,8 +23,8 @@ export const VE_HELP = `ve: edit a video step by step
   render <name> [--beats b02,b05 | --all] [--quality draft|looks|delivery]
                          render beats as their own clips, then stitch the preview
   stitch <name>          join the beat clips into preview.mp4
-  final <name> [--name FILE] [--gpu] [--force]
-                         full-quality render into final/
+  final <name> [--name FILE] [--gpu] [--force] [--crf N]
+                         full-quality render into final/ (--crf 10 for an even cleaner master; default 15)
   notes <name> [--all] [--json]         list review notes
   notes <name> done <id> <what changed> close a note
   status <name>          where the video stands

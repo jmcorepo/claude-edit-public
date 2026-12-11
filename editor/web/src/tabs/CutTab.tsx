@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react"
-import { ArchiveRestore, ChevronDown, Maximize2, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react"
+import { ArchiveRestore, Check, ChevronDown, Maximize2, Play, Redo2, Scissors, Square, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -18,6 +18,7 @@ import { bridge } from "@/agent"
 import { api, fmtTime, mediaUrl, plural, round3, toastError } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { useShell, useVideoElement, useViewHandle } from "@/shell"
+import type { TakeLine } from "@lib/takes.ts"
 import type { Bundle, Framing, Word } from "@/types"
 import { CutController, RULER_H } from "./cutController"
 
@@ -70,6 +71,7 @@ export function CutTab({ data }: { data: Bundle }) {
   const total = fmtTime(ctrl.keptDuration)
   const timeLabel = useCallback((t: number) => (ctrl.raw ? `${fmtTime(t)} raw` : `${fmtTime(ctrl.toCut(t))} / ${total}`), [ctrl, total])
 
+  const [centerView, setCenterView] = useState<"transcript" | "takes">("takes")
   const [framing, setFraming] = useState<Framing>(data.video.framing)
   const framingDragging = useRef(false)
   useEffect(() => {
@@ -79,8 +81,8 @@ export function CutTab({ data }: { data: Bundle }) {
   const viewer = (
     <Player
       video={video}
-      width={data.video.width}
-      height={data.video.height}
+      width={data.video.footage.width}
+      height={data.video.footage.height}
       source={data.video.source}
       framing={framing}
       timeLabel={timeLabel}
@@ -96,9 +98,21 @@ export function CutTab({ data }: { data: Bundle }) {
   )
 
   const hasSel = Boolean(ctrl.sel || ctrl.wordSel)
-  const center = (
+  const hasTakes = data.takes.length > 0
+  const viewSwitch = hasTakes ? <CenterSwitch view={centerView} onChange={setCenterView} /> : null
+  const center =
+    hasTakes && centerView === "takes" ? (
+      <section aria-labelledby="takes-title" className="flex h-full min-h-0 flex-col">
+        <PanelHead id="takes-title" title={viewSwitch}>
+          <span className="hidden text-[12px] text-subtle xl:inline">Play each attempt, then keep the one you want. The others are cut.</span>
+        </PanelHead>
+        <ScrollArea className="min-h-0 flex-1">
+          <Takes ctrl={ctrl} lines={data.takes} />
+        </ScrollArea>
+      </section>
+    ) : (
     <section aria-labelledby="transcript-title" className="flex h-full min-h-0 flex-col">
-      <PanelHead id="transcript-title" title="Transcript">
+      <PanelHead id="transcript-title" title={viewSwitch ?? "Transcript"}>
         <span className="hidden text-[12px] text-subtle xl:inline">Click a word to jump. Shift-click to select a run.</span>
         <div className="ml-auto flex gap-1">
           <Button size="sm" variant="secondary" disabled={!hasSel} onClick={ctrl.cutSelection} data-testid="words-cut">
@@ -113,7 +127,7 @@ export function CutTab({ data }: { data: Bundle }) {
         <Transcript ctrl={ctrl} words={ctrl.words} keptMask={ctrl.words.map((w) => (ctrl.isKept((w.s + w.e) / 2) ? "1" : "0")).join("")} selFrom={ctrl.wordSel?.from ?? -1} selTo={ctrl.wordSel?.to ?? -1} />
       </ScrollArea>
     </section>
-  )
+    )
 
   const inspector = (
     <div className="flex h-full min-h-0 flex-col">
@@ -151,6 +165,81 @@ export function CutTab({ data }: { data: Bundle }) {
   )
 
   return <EditorLayout id="cut" viewer={viewer} center={center} inspector={inspector} timeline={<CutTimeline ctrl={ctrl} />} />
+}
+
+// ------------------------------------------------------------ takes
+
+function CenterSwitch({ view, onChange }: { view: "transcript" | "takes"; onChange(v: "transcript" | "takes"): void }) {
+  return (
+    <span role="tablist" aria-label="Transcript or takes" className="inline-flex gap-0.5 rounded-md bg-muted p-0.5">
+      {(["takes", "transcript"] as const).map((v) => (
+        <button
+          key={v}
+          role="tab"
+          aria-selected={view === v}
+          onClick={() => onChange(v)}
+          data-testid={`center-${v}`}
+          className={cn("rounded px-2 py-0.5 text-[13px] font-medium capitalize", view === v ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+        >
+          {v}
+        </button>
+      ))}
+    </span>
+  )
+}
+
+/** Every attempt at each scripted line: play any of them, keep one. */
+function Takes({ ctrl, lines }: { ctrl: CutController; lines: TakeLine[] }) {
+  return (
+    <ol className="flex flex-col divide-y divide-border" data-testid="takes">
+      {lines.map((line, n) => {
+        const kept = ctrl.keptTakes(line)
+        return (
+          <li key={line.id} className="px-3 py-3" data-testid={`take-line-${line.id}`}>
+            <div className="mb-2 flex items-baseline gap-2">
+              <span className="tabular text-[11px] text-subtle">{n + 1}</span>
+              <h3 className="text-[13px] font-medium text-foreground">{line.label}</h3>
+              <span className="ml-auto shrink-0 text-[11px] text-subtle">
+                {plural(line.takes.length, "take")}
+                {kept.length === 0 ? " · none kept" : kept.length > 1 ? ` · ${kept.length} kept` : ""}
+              </span>
+            </div>
+            <ul className="flex flex-col gap-1">
+              {line.takes.map((t, k) => {
+                const isKept = kept.includes(k)
+                const playing = ctrl.preview?.line === line.id && ctrl.preview.take === k
+                const text = ctrl.words.slice(t.from, t.to + 1).map((w) => w.text).join(" ")
+                const secs = ctrl.words[t.to].e - ctrl.words[t.from].s
+                return (
+                  <li key={k} className={cn("flex items-center gap-2 rounded-md px-1.5 py-1", isKept ? "bg-primary/10 ring-1 ring-primary/40" : "hover:bg-muted/60")} data-testid={`take-${line.id}-${k + 1}`}>
+                    <IconButton label={playing ? "Stop" : `Play take ${k + 1}`} onClick={() => ctrl.playTake(line, k)} data-testid={`take-play-${line.id}-${k + 1}`}>
+                      {playing ? <Square /> : <Play />}
+                    </IconButton>
+                    <span className="tabular w-[64px] shrink-0 whitespace-nowrap text-[12px] text-muted-foreground">
+                      {k + 1} · {secs.toFixed(1)}s
+                    </span>
+                    {/* Wraps rather than truncates: the scroll area sizes its content to the widest line. */}
+                    <span className={cn("min-w-0 flex-1 text-[13px] leading-snug", isKept ? "text-foreground" : "text-muted-foreground")}>
+                      {text}
+                    </span>
+                    {isKept ? (
+                      <span className="flex shrink-0 items-center gap-1 px-2 text-[12px] font-medium text-primary">
+                        <Check className="size-3.5" /> Kept
+                      </span>
+                    ) : (
+                      <Button size="sm" variant="secondary" className="shrink-0" onClick={() => ctrl.keepTake(line, k)} data-testid={`take-keep-${line.id}-${k + 1}`}>
+                        Keep
+                      </Button>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </li>
+        )
+      })}
+    </ol>
+  )
 }
 
 // ------------------------------------------------------------ transcript
@@ -226,7 +315,8 @@ const Transcript = memo(function Transcript({ ctrl, words, keptMask, selFrom, se
 
 function FramingPanel({ data, framing, onChange, onCommit }: { data: Bundle; framing: Framing; onChange(f: Framing): void; onCommit(f: Framing): void }) {
   const src = data.video.source
-  const ar = data.video.width / data.video.height
+  const shot = data.video.footage
+  const ar = shot.width / shot.height
   const wide = src.width / src.height > ar + 0.01
   const tall = src.width / src.height < ar - 0.01
   const zoomed = framing.zoom > 1.001
@@ -239,7 +329,7 @@ function FramingPanel({ data, framing, onChange, onCommit }: { data: Bundle; fra
     <section aria-labelledby="framing-title" className="shrink-0">
       <PanelHead id="framing-title" title="Framing">
         <span className="tabular ml-auto text-[11px] text-subtle">
-          {src.width}×{src.height} → {data.video.width}×{data.video.height}
+          {src.width}×{src.height} → {shot.width}×{shot.height}
         </span>
       </PanelHead>
       <div className="flex flex-col gap-3 px-3 py-3">

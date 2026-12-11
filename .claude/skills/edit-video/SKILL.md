@@ -28,8 +28,9 @@ Done when `ve status` shows a transcript and you can state the direction back in
 
 1. `ve roughcut <name>` removes dead air and fillers.
 2. Read `ve words <name>`. Find every retake and false start: a sentence begun twice, a line repeated after "let me say that again". Keep the last complete take and `ve drop <name> <word numbers>` the rest, the abandoned words and the reset phrase included.
-3. `ve cut <name>` to build the footage the storyboard sits on.
-4. Tell the person the Cut tab is ready, and start stage 2 while they trim.
+3. Write `videos/<name>/takes.json`: each scripted line with every complete attempt at it, `{ "lines": [{ "id", "label", "takes": [{ "from", "to" }] }] }` in word numbers (`lib/takes.ts`). The Cut tab shows them as Takes: the person plays each attempt and keeps one, which cuts the others. Partial attempts and direction between takes stay out.
+4. `ve cut <name>` to build the footage the storyboard sits on.
+5. Tell the person the Cut tab is ready, and start stage 2 while they trim and pick takes.
 
 When they say the cut is approved: `ve notes <name>` and act on every open cut note (`drop`, `restore`, or tell them which edge to drag), then `ve cut <name>` again. Done when the cut gate reads `approved` and `ve status` shows the cut footage as built.
 

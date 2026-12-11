@@ -1,12 +1,16 @@
 node_modules/
 .DS_Store
 
-# Footage and renders are large and can be rebuilt; the edit itself (json, scenes) is kept.
+# Footage and renders are large and can be rebuilt.
 raw/*
 references/*
 b-roll/*
 final/*
 !*/.gitkeep
+
+# Each video's edit stays on this machine, out of git. videos/demo is the one example kept.
+videos/*
+!videos/demo/
 videos/*/proxy.mp4
 videos/*/audio.wav
 videos/*/peaks.json
@@ -22,6 +26,5 @@ test/fixtures/*.mp4
 test/fixtures/*.aiff
 test/fixtures/*.json
 
-# Each person's own work. The owner never publishes these paths, so updates never touch them.
-videos/
+# Each person keeps their own vocabulary. The owner never publishes it, so updates never touch it.
 vocab.txt

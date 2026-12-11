@@ -2,6 +2,7 @@
 // File-level types come from the shared lib/types.ts; only the response shapes live here.
 
 import type { FrameSeg, Framing, Note, Segment, SoundCue, Stage, ApprovalState } from "@lib/types.ts"
+import type { TakeLine } from "@lib/takes.ts"
 
 export type { ApprovalState, Framing, Note, Stage }
 export type TabId = Stage | "library"
@@ -56,10 +57,14 @@ export interface Bundle {
     height: number
     fps: string
     framing: Framing
+    /** The shape the cut footage keeps: the frame's, or another shape letterboxed inside it. */
+    footage: { width: number; height: number }
     source: { width: number; height: number; duration: number; name: string }
     final: unknown
   }
   words: Word[]
+  /** Every attempt at each scripted line, for the take picker. Empty when there is no takes.json. */
+  takes: TakeLine[]
   cuts: { segments: Segment[]; editedByHand: boolean } | null
   cut: { frameSegs: FrameSeg[]; totalFrames: number; duration: number; words: CutWord[]; footageBuilt: boolean }
   beats: Beat[]

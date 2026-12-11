@@ -5,6 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import type { MediaInfo } from "./types.ts";
+import { nominalFps } from "./timeline.ts";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const HYPERFRAMES = path.join(ROOT, "node_modules", ".bin", "hyperframes");
@@ -47,7 +48,8 @@ export function run(cmd: string, args: readonly string[], { cwd, input, binary =
       const stderr = Buffer.concat(err).toString();
       if (code !== 0) {
         const tail = stderr.trim().split("\n").slice(-12).join("\n");
-        reject(new Error(`${cmd} exited with code ${code}\n${tail || stdout.toString().trim().split("\n").slice(-12).join("\n")}`));
+        // The output rides along on the error: some tools (hyperframes check) report through stdout and exit non-zero when they find problems.
+        reject(Object.assign(new Error(`${cmd} exited with code ${code}\n${tail || stdout.toString().trim().split("\n").slice(-12).join("\n")}`), { code, stdout: stdout.toString(), stderr }));
       } else resolve({ stdout: binary ? stdout : stdout.toString(), stderr });
     });
     if (input) child.stdin.write(input);
@@ -96,7 +98,7 @@ export async function probe(file: string): Promise<MediaInfo> {
     width: turned ? v.height : v.width,
     height: turned ? v.width : v.height,
     rotation,
-    fps: v.avg_frame_rate && v.avg_frame_rate !== "0/0" ? v.avg_frame_rate : v.r_frame_rate,
+    fps: nominalFps(v.avg_frame_rate, v.r_frame_rate),
     duration,
     videoCodec: v.codec_name,
     pixFmt: v.pix_fmt,

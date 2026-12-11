@@ -13,5 +13,5 @@ Edits talking-head videos (mostly 9:16 for Instagram) in stages the person appro
 This is the shared copy of claude-edit. `tools/update.sh` runs each time Claude Code starts here and pulls the newest version, so keep tracked files exactly as they arrive: an edit to one can block the next update. Videos, `vocab.txt`, and everything in `raw/`, `references/` and `final/` belong to this computer and stay on it.
 
 - A fresh Mac, or a tool is missing: follow `SETUP.md`.
-- The `edit-video` skill names two skills this copy leaves out. For `design-loop`, write `bar.md` yourself as that step describes. Paid generated footage (`overlay-pitch`) is not available here, so the edit uses the person's own footage, graphics and sound.
+- Paid generated footage (`overlay-pitch`, `one-take`) runs on the person's own Higgsfield account, through the Higgsfield connector in their Claude settings. When no Higgsfield tools are available, tell them it can be connected under Connectors, and carry on with their own footage, graphics and sound.
 - When the person wants the tool itself changed, suggest they ask whoever shared it with them.

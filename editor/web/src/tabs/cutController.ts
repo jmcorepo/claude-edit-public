@@ -4,6 +4,7 @@
 
 import { toast } from "sonner"
 import { addInterval, cutFrames, cutToSrc, frameToTime, normalizeSegments, parseFps, snapSegments, srcToCut, subtractInterval, type Fps, type FrameSeg, type Segment } from "@lib/timeline.ts"
+import { chooseTake, keptTakes, TAKE_DEFAULTS, type TakeLine } from "@lib/takes.ts"
 import { api, errorText, fmtTime } from "@/lib/api"
 import type { Bundle, Word } from "@/types"
 
@@ -40,6 +41,8 @@ export class CutController {
   sel: { a: number; b: number } | null = null
   wordSel: { anchor: number; from: number; to: number } | null = null
   raw = false
+  /** A take playing on its own, cuts ignored, until its end: which line and take, and its span in source seconds. */
+  preview: { line: string; take: number; start: number; end: number } | null = null
   view = { t0: 0, pps: 40 }
   version = 0
 
@@ -268,6 +271,33 @@ export class CutController {
     return out
   }
 
+  // ------------------------------------------------------------ takes
+
+  /** Which takes of a line the current cut keeps. */
+  keptTakes = (line: TakeLine) => keptTakes(line, (i) => this.isKept((this.words[i].s + this.words[i].e) / 2))
+
+  /** Play one take on its own, removed or not, and stop at its end. Again on the same take stops it. */
+  playTake = (line: TakeLine, k: number) => {
+    const t = line.takes[k]
+    if (!t) return
+    if (this.preview?.line === line.id && this.preview.take === k) {
+      this.video.pause()
+      return
+    }
+    const start = Math.max(0, this.words[t.from].s - 0.15)
+    this.preview = { line: line.id, take: k, start, end: Math.min(this.duration, this.words[t.to].e + 0.3) }
+    this.seek(start)
+    this.reveal(start)
+    this.video.play().catch(() => {})
+    this.emit()
+  }
+
+  /** Keep take k of a line: the line's other takes are cut and this one goes back in, as one undoable edit. */
+  keepTake = (line: TakeLine, k: number) => {
+    const words = this.words.map((w) => ({ start: w.s, end: w.e }))
+    return this.commit(chooseTake(this.segments, words, line, k, { ...TAKE_DEFAULTS, duration: this.duration }))
+  }
+
   // ------------------------------------------------------------ words
 
   clickWord(k: number, shift: boolean) {
@@ -328,7 +358,7 @@ export class CutController {
 
   private onPlay = () => {
     const { play, video } = this
-    if (this.raw || !play.length) return
+    if (this.raw || this.preview || !play.length) return
     const t = video.currentTime
     if (t >= play[play.length - 1].end - 0.03) this.seek(play[0].start)
     else if (!this.isKept(t)) {
@@ -340,7 +370,8 @@ export class CutController {
   private loop = () => {
     if (this.destroyed) return
     const { video, play } = this
-    if (!video.paused && !video.seeking && !this.raw && play.length) {
+    if (this.preview && !video.paused && video.currentTime >= this.preview.end) video.pause()
+    else if (!video.paused && !video.seeking && !this.raw && !this.preview && play.length) {
       const t = video.currentTime
       // Jump a frame early: by the time the seek lands, the removed part has not been shown.
       const i = play.findIndex((s) => t < s.end - 0.03)
@@ -418,9 +449,17 @@ export class CutController {
       this.lastDrawnT = -1
       this.tick()
     }
+    // A take preview ends when playback stops, however it stops.
+    const onPause = () => {
+      if (!this.preview) return
+      this.preview = null
+      this.emit()
+    }
     video.addEventListener("loadedmetadata", onMeta)
     video.addEventListener("seeked", onSeeked)
+    video.addEventListener("pause", onPause)
     this.cleanups.push(() => {
+      video.removeEventListener("pause", onPause)
       video.removeEventListener("play", this.onPlay)
       video.removeEventListener("loadedmetadata", onMeta)
       video.removeEventListener("seeked", onSeeked)

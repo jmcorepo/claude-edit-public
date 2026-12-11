@@ -18,10 +18,11 @@ import {
   loadBundle,
   approvalState,
   stageHash,
+  footageSize,
   STAGES,
 } from "../lib/store.ts";
 import type { VideoPaths } from "../lib/store.ts";
-import { parseFps, outputFps, fpsString, fpsValue, frameToTime, srcToCut, subtractInterval, addInterval, validateBeats, wordSpan } from "../lib/timeline.ts";
+import { parseFps, outputFps, fpsString, fpsValue, frameToTime, srcToCut, subtractInterval, addInterval, validateBeats, wordSpan, batchFilters, dropWordlessSlivers, tightenSegments } from "../lib/timeline.ts";
 import { loudness, speechThreshold, refineWords, buildSegments, findSilences, parseWordRanges, DEFAULTS as CUT_DEFAULTS } from "../lib/roughcut.ts";
 import { groupWords, captionsScene, CAPTION_DEFAULTS } from "../lib/captions.ts";
 import { syncComp } from "../lib/comp.ts";
@@ -112,6 +113,14 @@ async function cmdNew({ pos, flags }: Args): Promise<void> {
   const format = String(flags.format ?? "9x16");
   if (!FORMATS[format]) throw new Error(`unknown format "${format}". Use one of: ${Object.keys(FORMATS).join(", ")}`);
   const [width, height] = FORMATS[format]!;
+  // --footage keeps the shot at another shape inside the frame (a 16:9 shot letterboxed in 9:16).
+  let footage: { width: number; height: number } | undefined;
+  if (flags.footage !== undefined) {
+    const shape = String(flags.footage);
+    if (!FORMATS[shape]) throw new Error(`unknown footage shape "${shape}". Use one of: ${Object.keys(FORMATS).join(", ")}`);
+    const [fw, fh] = FORMATS[shape]!;
+    if (fw * height !== fh * width) footage = { width: fw, height: fh };
+  }
   const info = await probe(file);
   if (!info.hasAudio) throw new Error(`${file} has no audio track, so there is nothing to transcribe or cut on`);
   const fps = flags.fps ? parseFps(String(flags.fps)) : outputFps(info.fps);
@@ -149,12 +158,13 @@ async function cmdNew({ pos, flags }: Args): Promise<void> {
     height,
     fps: fpsString(fps),
     framing: { x: 0.5, y: 0.5, zoom: 1 },
+    ...(footage ? { footage } : {}),
     approvals: {},
     built: {},
   };
   await saveVideo(video);
   await writeJson(p.notes, { notes: [] });
-  log(`Created ${rel(p.dir)} (${width}x${height} at ${fpsString(fps)} fps).`);
+  log(`Created ${rel(p.dir)} (${width}x${height} at ${fpsString(fps)} fps${footage ? `, footage kept at ${footage.width}x${footage.height} inside the frame` : ""}).`);
   if (hdr) log(`Warning: this footage is HDR (${info.colorTransfer}). It will look washed out until it is converted to SDR; tell the person before going further.`);
   else if (/10le|10be|12le/.test(info.pixFmt ?? "") && !info.colorTransfer) log("Note: 10-bit footage with no colour tag. If it looks flat it is log footage and needs a LUT before editing.");
   log(`Next: node tools/ve.ts transcribe ${slug}`);
@@ -293,15 +303,39 @@ async function editWords(slug: string, ranges: string, mode: "drop" | "restore")
   }
   const dropped = new Set(cuts.dropped ?? []);
   for (const i of set) mode === "drop" ? dropped.add(i) : dropped.delete(i);
+  // The padding around dropped words would otherwise flash for a few frames at each join.
+  if (mode === "drop") {
+    const before = segments.length;
+    segments = dropWordlessSlivers(segments, transcript.words.filter((w) => !dropped.has(w.i)));
+    if (segments.length < before) log(`Also removed ${before - segments.length} wordless sliver${before - segments.length === 1 ? "" : "s"} left by the dropped words' padding.`);
+  }
   await writeJson(p.cuts, { ...cuts, segments, dropped: [...dropped].sort((x, y) => x - y), updatedAt: new Date().toISOString() });
   log(`${mode === "drop" ? "Removed" : "Restored"} ${set.length} word${set.length === 1 ? "" : "s"}. The rough cut now has ${segments.length} pieces.`);
+}
+
+// ---------------------------------------------------------------- tighten
+
+async function cmdTighten({ pos, flags }: Args): Promise<void> {
+  const slug = need(pos[0], "the video name");
+  const p = paths(slug);
+  const transcript = await readJson<Transcript | null>(p.transcript, null);
+  const cuts = await readJson<Cuts | null>(p.cuts, null);
+  if (!transcript || !cuts) throw new Error("run transcribe and roughcut first");
+  const lead = flags.lead !== undefined ? Number(flags.lead) : 0.03;
+  const tail = flags.tail !== undefined ? Number(flags.tail) : 0.05;
+  if (!(lead >= 0 && lead < 1) || !(tail >= 0 && tail < 1)) throw new Error("--lead and --tail are seconds, like 0.03");
+  const before = cuts.segments.reduce((n, s) => n + (s.end - s.start), 0);
+  const segments = tightenSegments(cuts.segments, transcript.words, { lead, tail });
+  const after = segments.reduce((n, s) => n + (s.end - s.start), 0);
+  await writeJson(p.cuts, { ...cuts, segments, updatedAt: new Date().toISOString() });
+  log(`Tightened ${cuts.segments.length} pieces to ${segments.length}: ${lead}s before the first word, ${tail}s after the last. Removed ${fmt(before - after)} of air.`);
 }
 
 // ---------------------------------------------------------------- cut
 
 function cropFilter(video: Video): string {
   const { width: sw, height: sh } = video.source;
-  const { width: W, height: H } = video;
+  const { width: W, height: H } = footageSize(video);
   const { x = 0.5, y = 0.5, zoom = 1 }: Partial<Framing> = video.framing ?? {};
   const z = Math.max(1, Number(zoom) || 1);
   let cw = Math.min(sw, (sh * W) / H) / z;
@@ -336,13 +370,11 @@ async function cmdCut({ pos }: Args): Promise<void> {
   const parts: string[] = [];
   for (let k = 0; k < frameSegs.length; k += BATCH) {
     const batch = frameSegs.slice(k, k + BATCH);
-    const expr = batch.map((s) => `between(n,${s.a},${s.b - 1})`).join("+");
+    const { trim, select } = batchFilters(batch);
     const out = path.join(work, `part${String(parts.length).padStart(3, "0")}.mp4`);
-    const from = Math.max(0, frameToTime(batch[0]!.a, fps) - 2);
-    const to = frameToTime(batch[batch.length - 1]!.b, fps) + 2;
     await ffmpeg([
       "-i", video.source.file, "-an",
-      "-vf", `fps=${fpsString(fps)}:start_time=0,trim=start=${from.toFixed(3)}:end=${to.toFixed(3)},select='${expr}',setpts=N*${fps.den}/${fps.num}/TB,${cropFilter(video)},format=yuv420p`,
+      "-vf", `fps=${fpsString(fps)}:start_time=0,${trim},${select},setpts=N*${fps.den}/${fps.num}/TB,${cropFilter(video)},format=yuv420p`,
       "-r", fpsString(fps), "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-g", String(gop), "-bf", "2",
       "-movflags", "+faststart", out,
     ]);
@@ -396,12 +428,15 @@ async function doSync(slug: string, { quiet = true }: { quiet?: boolean } = {}):
   const problems = validateBeats(storyboard?.beats ?? [], b.transcript?.words.length ?? 0);
   if (problems.length) throw new Error(`storyboard.json has problems:\n  ${problems.join("\n  ")}`);
   const style = await loadCaptionStyle(p);
-  const ctx = { width: video.width, height: video.height, duration: derived.cutDuration, fps: derived.fps };
+  const ctx = { width: video.width, height: video.height, duration: derived.cutDuration, fps: derived.fps, footage: video.footage };
   const { created } = await syncComp(p, { ...ctx, beats: derived.beats, captionsOn: style.enabled });
   if (style.enabled) {
     const off = new Set((storyboard?.beats ?? []).filter((x) => x.captions === "off").map((x) => x.id));
     const quiet2 = derived.beats.filter((x) => off.has(x.id)).map((x): [number, number] => [x.start, x.end]);
-    const groups = groupWords(derived.cutWords, { ...style, quiet: quiet2 });
+    // Where one kept piece meets the next, in cut seconds: a caption waits for the cut rather than leading into the old shot.
+    const joins: number[] = [];
+    for (let k = 0, f = 0; k < derived.frameSegs.length - 1; k++) joins.push(frameToTime((f += derived.frameSegs[k]!.b - derived.frameSegs[k]!.a), derived.fps));
+    const groups = groupWords(derived.cutWords, { ...style, quiet: quiet2, joins });
     await writeFile(path.join(p.compScenes, "captions.html"), captionsScene(groups, style, ctx));
   }
   await writeJson(p.cutWords, derived.cutWords);
@@ -609,6 +644,12 @@ async function cmdFinal({ pos, flags }: Args): Promise<void> {
   const t0 = Date.now();
   const args = ["render", p.comp, "--quality", "delivery", "--output", master, "--quiet", "--strict"];
   if (flags.gpu) args.push("--gpu");
+  if (flags.crf !== undefined) {
+    // Lower is cleaner and bigger. Social apps re-encode everything, so a cleaner master survives that one pass better.
+    const crf = Number(flags.crf);
+    if (!Number.isInteger(crf) || crf < 0 || crf > 30) throw new Error("--crf is a whole number from 0 (lossless) to 30, like 10");
+    args.push("--crf", String(crf));
+  }
   await hyperframes(args);
   const frames = await countFrames(master);
   if (frames !== derived.totalFrames) throw new Error(`the final render has ${frames} frames, expected ${derived.totalFrames}`);
@@ -741,8 +782,9 @@ async function cmdCheck({ pos }: Args): Promise<void> {
     const zone = (await loadVideo(slug)).safeZone ?? (b.video.width < b.video.height ? "reels" : "standard");
     ({ stdout } = await hyperframes(["check", p.comp, "--json", "--safe-zone", zone]));
   } catch (e) {
-    stdout = "";
-    console.error((e as Error).message);
+    // It exits non-zero when it finds errors, with the report still on stdout.
+    stdout = String((e as { stdout?: unknown }).stdout ?? "");
+    if (stdout.indexOf("{") < 0) console.error((e as Error).message);
   }
   const start = stdout.indexOf("{");
   if (start < 0) throw new Error("the check did not return a report");
@@ -810,6 +852,7 @@ async function main(): Promise<void> {
     roughcut: cmdRoughcut,
     drop: ({ pos }) => editWords(need(pos[0], "the video name"), need(pos[1], "word numbers, like 12-18"), "drop"),
     restore: ({ pos }) => editWords(need(pos[0], "the video name"), need(pos[1], "word numbers, like 12-18"), "restore"),
+    tighten: cmdTighten,
     cut: cmdCut,
     sync: ({ pos }) => doSync(need(pos[0], "the video name"), { quiet: false }),
     captions: ({ pos }) => doSync(need(pos[0], "the video name"), { quiet: false }),

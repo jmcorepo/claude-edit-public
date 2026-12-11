@@ -15,6 +15,7 @@ import {
   beatBounds,
   validateBeats,
   frameToTime,
+  nominalFps,
 } from "../lib/timeline.ts";
 
 const fps30 = { num: 30, den: 1 };
@@ -232,4 +233,71 @@ test("addInterval restores a range and joins what it touches", () => {
   ];
   assert.deepEqual(addInterval(segs, 1, 2), [{ start: 0, end: 4 }]);
   assert.deepEqual(addInterval(segs, 5, 6), [...segs, { start: 5, end: 6 }]);
+});
+
+import { dropWordlessSlivers } from "../lib/timeline.ts";
+
+test("dropWordlessSlivers removes the padding a dropped word leaves at a join", () => {
+  // From a real cut: "cards" (dropped) left a 0.12 s tail, "nice" (dropped) a 0.06 s lead.
+  const kept = [
+    { start: 106.48, end: 106.9, vs: 106.48, ve: 106.9 },
+    { start: 108.6, end: 109.04, vs: 108.57, ve: 108.94 },
+  ];
+  const segments = [
+    { start: 105.58, end: 105.7 },
+    { start: 106.55, end: 109.07 },
+    { start: 109.3, end: 109.36 },
+  ];
+  assert.deepEqual(dropWordlessSlivers(segments, kept), [{ start: 106.55, end: 109.07 }]);
+});
+
+test("dropWordlessSlivers keeps a short piece that holds a word and a long wordless pause", () => {
+  const words = [{ start: 10.0, end: 10.2, vs: 10.0, ve: 10.2 }];
+  const segments = [
+    { start: 9.95, end: 10.25 },
+    { start: 20, end: 21.5 },
+  ];
+  assert.deepEqual(dropWordlessSlivers(segments, words), segments);
+});
+
+import { tightenSegments } from "../lib/timeline.ts";
+
+test("tightenSegments trims each piece to its speech and drops wordless pieces", () => {
+  const words = [
+    { start: 1.0, end: 1.4, vs: 1.05, ve: 1.35 },
+    { start: 1.4, end: 2.0, vs: 1.45, ve: 1.9 },
+    { start: 5.0, end: 5.5, vs: 5.0, ve: 5.5 },
+  ];
+  const out = tightenSegments([{ start: 0.9, end: 2.2 }, { start: 3, end: 3.3 }, { start: 4.99, end: 5.52 }], words);
+  assert.deepEqual(out.map((s) => ({ start: +s.start.toFixed(3), end: +s.end.toFixed(3) })), [
+    { start: 1.02, end: 1.95 },
+    { start: 4.99, end: 5.52 },
+  ]);
+});
+
+test("beatBounds turns a beat on a cut that falls between its words", () => {
+  // Two tight pieces joined at frame 31; the pause's middle alone would round to frame 30.
+  const cutWords = [
+    { i: 0, text: "one", start: 0.1, end: 0.98 },
+    { i: 1, text: "two", start: 1.04, end: 1.9 },
+  ] as never;
+  const beats = [
+    { id: "a", fromWord: 0, toWord: 0 },
+    { id: "b", fromWord: 1, toWord: 1 },
+  ];
+  assert.equal(beatBounds(beats, cutWords, 60, fps30).beats[1]!.startFrame, 30);
+  assert.equal(beatBounds(beats, cutWords, 60, fps30, [31]).beats[1]!.startFrame, 31);
+  // A cut outside the pause changes nothing.
+  assert.equal(beatBounds(beats, cutWords, 60, fps30, [45]).beats[1]!.startFrame, 30);
+});
+
+test("nominalFps keeps the stream's nominal rate when uneven timestamps only nudge the average", () => {
+  // A 29.97 recording whose timestamps drift: ffprobe's average reads 29.968.
+  assert.equal(nominalFps("495900000/16547531", "30000/1001"), "30000/1001");
+  assert.equal(nominalFps("30000/1001", "30000/1001"), "30000/1001");
+  // A real difference (a 60 fps tick rate on 30 fps footage) keeps the average, as before.
+  assert.equal(nominalFps("30/1", "60/1"), "30/1");
+  // No average: the nominal rate.
+  assert.equal(nominalFps(undefined, "25/1"), "25/1");
+  assert.equal(nominalFps("0/0", "25/1"), "25/1");
 });

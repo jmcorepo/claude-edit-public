@@ -102,6 +102,23 @@ export function parseFps(value: FpsInput): Fps {
 }
 
 export const fpsValue = (fps: Fps): number => fps.num / fps.den;
+
+/**
+ * The frame rate to treat a file as having, from ffprobe's average and nominal
+ * (r_frame_rate) rates. Uneven timestamps nudge the average off the real rate
+ * (29.968 for a 29.97 recording), which would make every frame time slightly
+ * wrong; a nominal rate within 0.5% of the average is the real one.
+ */
+export function nominalFps(avg: string | undefined, nominal: string): string {
+  if (!avg || avg === "0/0") return nominal;
+  try {
+    const a = fpsValue(parseFps(avg));
+    const n = fpsValue(parseFps(nominal));
+    return Math.abs(a - n) / n <= 0.005 ? nominal : avg;
+  } catch {
+    return avg;
+  }
+}
 export const fpsString = (fps: Fps): string => (fps.den === 1 ? String(fps.num) : `${fps.num}/${fps.den}`);
 export const frameToTime = (n: number, fps: Fps): number => (n * fps.den) / fps.num;
 export const timeToFrame = (t: number, fps: Fps): number => Math.round((t * fps.num) / fps.den);
@@ -151,6 +168,20 @@ export function snapSegments(segments: readonly Segment[], fps: Fps, duration = 
     else out.push({ a, b });
   }
   return out;
+}
+
+/**
+ * The ffmpeg `trim` and `select` filters that pick one batch of cut pieces from
+ * a stream already on the output frame grid (after `fps=…:start_time=0`).
+ * `select` numbers frames from where `trim` starts, not from the start of the
+ * file, so every piece is shifted by the trim's first frame.
+ */
+export function batchFilters(batch: readonly FrameSeg[]): { trim: string; select: string } {
+  if (!batch.length) throw new Error("batchFilters needs at least one piece");
+  const first = batch[0]!.a;
+  const end = batch[batch.length - 1]!.b;
+  const picks = batch.map((s) => `between(n,${s.a - first},${s.b - 1 - first})`).join("+");
+  return { trim: `trim=start_frame=${first}:end_frame=${end}`, select: `select='${picks}'` };
 }
 
 export const cutFrames = (frameSegs: readonly FrameSeg[]): number => frameSegs.reduce((n, s) => n + (s.b - s.a), 0);
@@ -239,7 +270,12 @@ export function wordsInCut(words: readonly WordTiming[], frameSegs: readonly Fra
  *
  * Beats whose words were all cut are dropped and listed in `dropped`.
  */
-export function beatBounds(beats: readonly BeatAnchor[], cutWords: readonly CutWord[], totalFrames: number, fps: Fps): BeatBoundsResult {
+/**
+ * Frame-exact beat slots. A beat turns in the middle of the pause between its first word and the last
+ * word of the beat before, unless a cut (`joins`: cut-time frames where one kept piece meets the next)
+ * falls in that pause: then it turns on the cut, so whatever leaves with the beat leaves on the cut.
+ */
+export function beatBounds(beats: readonly BeatAnchor[], cutWords: readonly CutWord[], totalFrames: number, fps: Fps, joins: readonly number[] = []): BeatBoundsResult {
   const byIndex = new Map(cutWords.map((w) => [w.i, w]));
   const live: { beat: BeatAnchor; first: CutWord; last: CutWord }[] = [];
   const dropped: string[] = [];
@@ -260,7 +296,14 @@ export function beatBounds(beats: readonly BeatAnchor[], cutWords: readonly CutW
   for (let k = 0; k < live.length; k++) {
     const { beat, first, last } = live[k]!;
     const prev = live[k - 1];
-    const startFrame = k === 0 || !prev ? 0 : Math.min(totalFrames, Math.max(out[k - 1]!.startFrame + 1, timeToFrame((prev.last.end + first.start) / 2, fps)));
+    let turn = prev ? timeToFrame((prev.last.end + first.start) / 2, fps) : 0;
+    if (prev) {
+      const lo = Math.floor((prev.last.end * fps.num) / fps.den - 1e-6);
+      const hi = Math.ceil((first.start * fps.num) / fps.den + 1e-6);
+      const inGap = joins.filter((j) => j >= lo && j <= hi);
+      if (inGap.length) turn = inGap.reduce((best, j) => (Math.abs(j - turn) < Math.abs(best - turn) ? j : best));
+    }
+    const startFrame = k === 0 || !prev ? 0 : Math.min(totalFrames, Math.max(out[k - 1]!.startFrame + 1, turn));
     out.push({ id: beat.id, startFrame, endFrame: totalFrames, firstWord: first.i, lastWord: last.i });
   }
   for (let k = 0; k < out.length - 1; k++) out[k]!.endFrame = out[k + 1]!.startFrame;
@@ -315,7 +358,44 @@ export function subtractInterval(segments: readonly Segment[], start: number, en
   return out.filter((s) => s.end - s.start > 1e-6);
 }
 
+/**
+ * Drop the wordless slivers that cutting words out leaves behind: the rough
+ * cut's padding around a dropped word survives as a few frames of another take
+ * that flash at the join. A piece shorter than `maxLen` seconds with no word's
+ * middle inside it goes; longer wordless pieces (a pause kept on purpose) stay.
+ */
+export function dropWordlessSlivers(segments: readonly Segment[], words: readonly Pick<WordTiming, "start" | "end" | "vs" | "ve">[], maxLen = 0.3): Segment[] {
+  const mids = words.map((w) => {
+    const { start, end } = wordSpan(w);
+    return (start + end) / 2;
+  });
+  return segments.filter((s) => s.end - s.start >= maxLen || mids.some((m) => m >= s.start && m < s.end));
+}
+
 /** Put [start, end) back into the kept segments. Used to restore a word. */
 export function addInterval(segments: readonly Segment[], start: number, end: number): Segment[] {
   return normalizeSegments([...segments, { start, end }]);
+}
+
+/**
+ * Trim every kept piece to its speech: start `lead` seconds before its first
+ * word's voice and end `tail` seconds after its last, so each cut lands right
+ * where the speaker starts and stops. Pieces only ever shrink; a piece holding
+ * no word goes. With the frame snapping the renderer applies (half a frame
+ * either way), the defaults still keep every onset and word ending.
+ */
+export function tightenSegments(segments: readonly Segment[], words: readonly Pick<WordTiming, "start" | "end" | "vs" | "ve">[], { lead = 0.03, tail = 0.05 }: { lead?: number; tail?: number } = {}): Segment[] {
+  const spans = words.map(wordSpan);
+  const out: Segment[] = [];
+  for (const s of normalizeSegments(segments)) {
+    const inside = spans.filter((w) => {
+      const m = (w.start + w.end) / 2;
+      return m >= s.start && m < s.end;
+    });
+    if (!inside.length) continue;
+    const start = Math.max(s.start, inside[0]!.start - lead);
+    const end = Math.min(s.end, inside[inside.length - 1]!.end + tail);
+    if (end > start) out.push({ start, end });
+  }
+  return out;
 }

@@ -35,6 +35,7 @@ export function paths(slug: string) {
     transcript: path.join(dir, "transcript.json"),
     cuts: path.join(dir, "cuts.json"),
     storyboard: path.join(dir, "storyboard.json"),
+    takes: path.join(dir, "takes.json"),
     notes: path.join(dir, "notes.json"),
     stills: path.join(dir, "stills"),
     beats: path.join(dir, "beats"),
@@ -127,12 +128,20 @@ export interface EffectiveCut {
   hash: string;
 }
 
+/** The size the cut footage is built at: the output frame, unless the video letterboxes another shape inside it. */
+export function footageSize(video: Pick<Video, "width" | "height" | "footage">): { width: number; height: number } {
+  return video.footage ? { width: video.footage.width, height: video.footage.height } : { width: video.width, height: video.height };
+}
+
 /** The cut as the renderer sees it: segments snapped to whole frames. */
 export function effectiveCut(video: Video, cuts: Cuts | null | undefined): EffectiveCut {
   const fps = parseFps(video.fps);
   const frameSegs = snapSegments(cuts?.segments ?? [], fps, video.source.duration);
-  // Framing and output size are part of the fingerprint: reframing changes every frame of the cut.
-  return { fps, frameSegs, totalFrames: cutFrames(frameSegs), hash: hashOf([frameSegs, video.framing ?? null, video.width, video.height]) };
+  // Framing, output size and footage shape are part of the fingerprint: changing any of them changes every frame of the cut.
+  // The footage shape is only added when set, so videos without one keep the fingerprint (and the approvals) they had.
+  const parts: unknown[] = [frameSegs, video.framing ?? null, video.width, video.height];
+  if (video.footage) parts.push(video.footage);
+  return { fps, frameSegs, totalFrames: cutFrames(frameSegs), hash: hashOf(parts) };
 }
 
 /**
@@ -144,7 +153,10 @@ export function derive(video: Video, transcript: Transcript | null, cuts: Cuts |
   const words = transcript?.words ?? [];
   const cutWords = wordsInCut(words, frameSegs, fps);
   const keptSet = new Set(cutWords.map((w) => w.i));
-  const { beats, dropped } = beatBounds(storyboard?.beats ?? [], cutWords, totalFrames, fps);
+  // Where one kept piece meets the next, in cut frames: beats turn on these when one falls between them.
+  const joins: number[] = [];
+  for (let k = 0, f = 0; k < frameSegs.length - 1; k++) joins.push((f += frameSegs[k]!.b - frameSegs[k]!.a));
+  const { beats, dropped } = beatBounds(storyboard?.beats ?? [], cutWords, totalFrames, fps, joins);
   return {
     fps,
     frameSegs,
