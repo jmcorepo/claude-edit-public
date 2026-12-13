@@ -9,11 +9,15 @@ From Jack Roberts' "Claude Video Editing 2.0" resource pack. You are the directo
 
 ## Send the rest to sub-agents
 
-- Opus: building scenes, fixes, research, writing, reviews.
-- Sonnet: routine code and page edits.
-- Haiku: renders, joins, file lists, frame sheets, simple checks.
+Three tiers. Take the newest model of each family your tool offers.
 
-Name the model on every sub-agent. An empty model means your own, the most expensive.
+| Tier | Work | Claude | Codex |
+| --- | --- | --- | --- |
+| Strong | building scenes, fixes, research, writing, reviews | Opus | GPT Astra |
+| Everyday | routine code and page edits | Sonnet | GPT Sol |
+| Fast | renders, joins, file lists, frame sheets, simple checks | Haiku | GPT Luna |
+
+Name the model on every sub-agent. An empty model means your own, usually the most expensive.
 
 ## How
 
